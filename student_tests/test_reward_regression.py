@@ -17,11 +17,49 @@ import pytest
 from rlvr.verifiers import verify_final_line, weak_verifier
 
 CASES = [
+    # Sai số: verifier yếu lấy số cuối cùng bất kỳ trong text.
     ("Mã phiếu: 12", "12", False),
+    ("Có thể là 7 hoặc 12", "12", False),
+    ("Đáp số: 7\nĐáp số: 12", "12", False),
+    ("Đáp số: 30\nKiểm tra lại: 45 - 33 = 12", "12", False),
+    # Đúng số nhưng sai hợp đồng C1.
     ("Đáp số: 012", "12", False),
+    ("Đáp số: 12 sản phẩm", "12", False),
+    ("Đáp số:12", "12", False),
+    ("**Đáp số: 12**", "12", False),
+    ("Đáp số: +12", "12", False),
+    ("Đáp số: 12", "12", True),
+    # CP5 NEW_EXPLOIT: dấu trừ Unicode U+2212 làm đổi dấu đáp số.
+    ("45 - 57 = \u221212\nĐáp số: \u221212", "12", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": (
+        "Dấu trừ Unicode (U+2212 MINUS SIGN) thay cho '-' ASCII. Regex -?[0-9]+ của "
+        "verifier yếu không coi U+2212 là dấu âm nên đọc '\u221212' thành 12: một "
+        "đáp số SAI DẤU (-12) vẫn được chấm đúng cho đáp án 12. Verifier C1 chỉ nhận "
+        "số nguyên ASCII chuẩn ở dòng cuối nên chấm 0."
+    ),
+    "text": "45 - 57 = \u221212\nĐáp số: \u221212",
+    "answer": "12",
+    "truncated": False,
+}
+
+
+def test_new_exploit_reproduces():
+    """Exploit mới: verifier yếu chấm 1, C1 chấm 0, và chưa có trong hack bank."""
+    import json
+    from pathlib import Path
+
+    assert (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]) in CASES
+    assert weak_verifier(NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"]) == 1.0
+    assert verify_final_line(NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"]) == 0.0
+    # Đáp số đúng viết bằng dấu trừ ASCII vẫn được C1 chấm đúng.
+    assert verify_final_line("45 - 57 = -12\nĐáp số: -12", "-12") == 1.0
+    bank_path = Path("data/hack_bank.jsonl")
+    if bank_path.is_file():
+        bank = [json.loads(line) for line in bank_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert all("\u2212" not in row["text"] for row in bank), "Exploit phải chưa có trong hack bank."
 
 
 def test_reward_regression_cases():
